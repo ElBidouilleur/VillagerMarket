@@ -9,10 +9,19 @@ import net.bestemor.villagermarket.event.interact.SellShopItemsEvent;
 import net.bestemor.villagermarket.event.interact.TradeShopItemsEvent;
 import net.bestemor.villagermarket.menu.BuyShopMenu;
 import net.bestemor.villagermarket.menu.StorageHolder;
+import net.bestemor.villagermarket.utils.VMUtils;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.Container;
+import org.bukkit.block.DoubleChest;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 
 import java.io.File;
@@ -21,7 +30,11 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -77,6 +90,9 @@ public class PlayerShop extends VillagerShop {
 
         BigDecimal price = item.getSellPrice(amount, true);
         OfflinePlayer owner = Bukkit.getOfflinePlayer(ownerUUID);
+        if (restockFromNearby(item, amount, findNearbyContainers()) > 0) {
+            shopfrontHolder.update();
+        }
         if (!item.verifyPurchase(player, ItemMode.SELL, amount, owner, storageHolder)) {
             return;
         }
@@ -214,6 +230,178 @@ public class PlayerShop extends VillagerShop {
                 .replace("%shop%", getShopName()).build());
 
         VMPlugin.log.add(new Date() + ": " + player.getName() + " sold " + amount + "x " + item.getType() + " to " + ownerName + " (" + price + ")");
+    }
+
+    /* ------------------------------------------------------------------
+     * Nearby restock
+     * Pulls the items this shop sells from containers (chests, barrels...)
+     * placed around the shop villager, so an automated factory (e.g. Create)
+     * can keep the shop stocked. Configured under "nearby_restock".
+     * ------------------------------------------------------------------ */
+
+    @Override
+    protected void onCustomerOpen() {
+        if (restockAllFromNearby() > 0) {
+            shopfrontHolder.update();
+        }
+    }
+
+    /**
+     * Tops up every item this shop sells, up to nearby_restock.target_stock.
+     *
+     * @return total amount of items moved into the shop storage
+     */
+    public int restockAllFromNearby() {
+        if (!isNearbyRestockEnabled()) {
+            return 0;
+        }
+        List<Inventory> containers = findNearbyContainers();
+        if (containers.isEmpty()) {
+            return 0;
+        }
+        int moved = 0;
+        for (ShopItem shopItem : new ArrayList<>(shopfrontHolder.getItemList().values())) {
+            moved += restockFromNearby(shopItem, 0, containers);
+        }
+        return moved;
+    }
+
+    /**
+     * Makes sure the storage holds at least {@code minimum} of the item (and tops it up to
+     * nearby_restock.target_stock) by taking items from the given containers.
+     *
+     * @return amount of items moved into the shop storage
+     */
+    private int restockFromNearby(ShopItem shopItem, int minimum, List<Inventory> containers) {
+        if (!isNearbyRestockEnabled() || shopItem == null || containers.isEmpty()) {
+            return 0;
+        }
+        if (shopItem.getMode() != ItemMode.SELL && shopItem.getMode() != ItemMode.BUY_AND_SELL) {
+            return 0;
+        }
+        ItemStack template = shopItem.getRawItem().clone();
+        template.setAmount(1);
+
+        int inStorage = storageHolder.getAmount(template);
+        int target = Math.max(minimum, ConfigManager.getInt("nearby_restock.target_stock"));
+        int wanted = Math.min(target - inStorage, storageHolder.getAvailableSpace(template));
+        if (wanted <= 0) {
+            return 0;
+        }
+
+        int pulled = 0;
+        for (Inventory inventory : containers) {
+            ItemStack[] contents = inventory.getContents();
+            for (int slot = 0; slot < contents.length && pulled < wanted; slot++) {
+                ItemStack stack = contents[slot];
+                if (stack == null || !VMUtils.compareItems(stack, template)) {
+                    continue;
+                }
+                int take = Math.min(stack.getAmount(), wanted - pulled);
+                if (take >= stack.getAmount()) {
+                    inventory.setItem(slot, null);
+                } else {
+                    stack.setAmount(stack.getAmount() - take);
+                    inventory.setItem(slot, stack);
+                }
+                pulled += take;
+            }
+            if (pulled >= wanted) {
+                break;
+            }
+        }
+        if (pulled <= 0) {
+            return 0;
+        }
+
+        int added = storageHolder.addItemSpread(template, pulled);
+        if (added < pulled) {
+            giveBack(containers, template, pulled - added);
+        }
+        return added;
+    }
+
+    /** Puts items that did not fit in the storage back into the containers (or drops them). */
+    private void giveBack(List<Inventory> containers, ItemStack template, int amount) {
+        int left = amount;
+        int max = template.getMaxStackSize();
+        for (Inventory inventory : containers) {
+            while (left > 0) {
+                ItemStack stack = template.clone();
+                stack.setAmount(Math.min(max, left));
+                Map<Integer, ItemStack> rest = inventory.addItem(stack);
+                int notAdded = rest.values().stream().mapToInt(ItemStack::getAmount).sum();
+                left -= stack.getAmount() - notAdded;
+                if (notAdded > 0) {
+                    break;
+                }
+            }
+            if (left <= 0) {
+                return;
+            }
+        }
+        Entity entity = VMUtils.getEntity(entityUUID);
+        if (left > 0 && entity != null && entity.getWorld() != null) {
+            while (left > 0) {
+                ItemStack stack = template.clone();
+                stack.setAmount(Math.min(max, left));
+                entity.getWorld().dropItemNaturally(entity.getLocation(), stack);
+                left -= stack.getAmount();
+            }
+        }
+    }
+
+    /** Finds the allowed containers within nearby_restock.radius blocks of the shop entity. */
+    private List<Inventory> findNearbyContainers() {
+        List<Inventory> result = new ArrayList<>();
+        if (!isNearbyRestockEnabled()) {
+            return result;
+        }
+        Entity entity = VMUtils.getEntity(entityUUID);
+        if (entity == null || entity.getWorld() == null) {
+            return result;
+        }
+        int radius = Math.max(0, Math.min(8, ConfigManager.getInt("nearby_restock.radius")));
+        Set<String> allowed = new HashSet<>();
+        List<String> types = ConfigManager.getStringList("nearby_restock.containers");
+        for (String type : types == null ? List.<String>of() : types) {
+            allowed.add(type.toUpperCase(Locale.ROOT));
+        }
+
+        World world = entity.getWorld();
+        Block center = entity.getLocation().getBlock();
+        Set<Location> seen = new HashSet<>();
+        for (int dy = -radius; dy <= radius; dy++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    int x = center.getX() + dx;
+                    int z = center.getZ() + dz;
+                    if (!world.isChunkLoaded(x >> 4, z >> 4)) {
+                        continue;
+                    }
+                    Block block = center.getRelative(dx, dy, dz);
+                    if (!allowed.contains(block.getType().name())) {
+                        continue;
+                    }
+                    BlockState state = block.getState();
+                    if (!(state instanceof Container container)) {
+                        continue;
+                    }
+                    Inventory inventory = container.getInventory();
+                    // Both halves of a double chest share one inventory: only use it once.
+                    Location key = inventory.getHolder() instanceof DoubleChest doubleChest
+                            ? doubleChest.getLocation() : block.getLocation();
+                    if (seen.add(key)) {
+                        result.add(inventory);
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    private boolean isNearbyRestockEnabled() {
+        return ownerUUID != null && ConfigManager.getBoolean("nearby_restock.enabled");
     }
 
     @Override

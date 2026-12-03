@@ -101,6 +101,10 @@ public abstract class VillagerShop {
 
     public abstract int getAvailable(ShopItem shopItem);
 
+    /** Called right before a customer opens the shopfront. */
+    protected void onCustomerOpen() {
+    }
+
     public void updateMenu(ShopMenu shopMenu) {
         menus.get(shopMenu).update();
     }
@@ -113,6 +117,7 @@ public abstract class VillagerShop {
         if (shopMenu == ShopMenu.EDIT_SHOPFRONT) {
             shopfrontHolder.open(player, Shopfront.Type.EDITOR);
         } else if (shopMenu == ShopMenu.CUSTOMER) {
+            onCustomerOpen();
             shopfrontHolder.open(player, Shopfront.Type.CUSTOMER);
         } else {
             menus.get(shopMenu).open(player);

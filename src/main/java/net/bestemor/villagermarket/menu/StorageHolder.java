@@ -132,6 +132,27 @@ public class StorageHolder {
         }
     }
 
+    /**
+     * Adds items spread over every storage page (addItem needs one page with room for everything).
+     *
+     * @return the amount that was actually added
+     */
+    public int addItemSpread(ItemStack i, int amount) {
+        int left = amount;
+        for (StorageMenu storage : new ArrayList<>(storageMenus)) {
+            if (left <= 0) {
+                break;
+            }
+            int toAdd = Math.min(left, storage.getAvailableSpace(i));
+            if (toAdd > 0) {
+                storage.addItem(i, toAdd);
+                left -= toAdd;
+            }
+        }
+        reload();
+        return amount - left;
+    }
+
     public void setAddingAllowed(boolean b) {
         this.addAllowed = b;
     }

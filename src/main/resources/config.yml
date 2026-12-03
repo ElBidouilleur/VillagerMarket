@@ -48,6 +48,24 @@ default_admin_shop: ""
 #Enable custom amount menu
 allow_custom_amount: true
 
+#----------------------- Nearby restock -----------------------#
+
+#Player shops can refill their storage from containers placed
+#around the shop villager (e.g. a chest fed by a Create factory).
+#Items are pulled when a customer opens the shop and right before
+#a purchase, only for items the shop sells.
+nearby_restock:
+  enabled: true
+  #Search radius in blocks around the shop villager (max 8)
+  radius: 3
+  #How many of each sold item the shop tries to keep in its storage
+  target_stock: 64
+  #Block types that can be used as stock containers
+  containers:
+    - CHEST
+    - TRAPPED_CHEST
+    - BARREL
+
 #----------------------- Villager settings -----------------------#
 
 villager:
