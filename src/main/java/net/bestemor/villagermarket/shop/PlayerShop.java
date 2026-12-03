@@ -241,9 +241,7 @@ public class PlayerShop extends VillagerShop {
 
     @Override
     protected void onCustomerOpen() {
-        if (restockAllFromNearby() > 0) {
-            shopfrontHolder.update();
-        }
+        restockAndRefresh();
     }
 
     /**
@@ -351,53 +349,93 @@ public class PlayerShop extends VillagerShop {
         }
     }
 
-    /** Finds the allowed containers within nearby_restock.radius blocks of the shop entity. */
+    /** Inventories of the stock containers around the shop entity (see findNearbyContainerBlocks). */
     private List<Inventory> findNearbyContainers() {
-        List<Inventory> result = new ArrayList<>();
+        List<Inventory> containerInventories = new ArrayList<>();
+        for (Block block : findNearbyContainerBlocks()) {
+            if (block.getState() instanceof Container container) {
+                containerInventories.add(container.getInventory());
+            }
+        }
+        return containerInventories;
+    }
+
+    /**
+     * Finds the stock containers within nearby_restock.radius blocks of the shop entity.
+     * A stock container is a block whose type is listed in nearby_restock.containers
+     * (CHEST, TRAPPED_CHEST, BARREL by default) and that really has an inventory.
+     */
+    public List<Block> findNearbyContainerBlocks() {
+        List<Block> nearbyContainers = new ArrayList<>();
         if (!isNearbyRestockEnabled()) {
-            return result;
+            return nearbyContainers;
         }
         Entity entity = VMUtils.getEntity(entityUUID);
         if (entity == null || entity.getWorld() == null) {
-            return result;
+            return nearbyContainers;
         }
         int radius = Math.max(0, Math.min(8, ConfigManager.getInt("nearby_restock.radius")));
-        Set<String> allowed = new HashSet<>();
-        List<String> types = ConfigManager.getStringList("nearby_restock.containers");
-        for (String type : types == null ? List.<String>of() : types) {
-            allowed.add(type.toUpperCase(Locale.ROOT));
-        }
+        Set<String> allowedContainerTypes = getAllowedContainerTypes();
 
         World world = entity.getWorld();
         Block center = entity.getLocation().getBlock();
-        Set<Location> seen = new HashSet<>();
+        Set<Location> alreadyFound = new HashSet<>();
         for (int dy = -radius; dy <= radius; dy++) {
             for (int dx = -radius; dx <= radius; dx++) {
                 for (int dz = -radius; dz <= radius; dz++) {
                     int x = center.getX() + dx;
                     int z = center.getZ() + dz;
+                    // Never load a chunk just to look for chests.
                     if (!world.isChunkLoaded(x >> 4, z >> 4)) {
                         continue;
                     }
                     Block block = center.getRelative(dx, dy, dz);
-                    if (!allowed.contains(block.getType().name())) {
+                    // Cheap filter first: only block types listed in the config are stock containers.
+                    // This skips furnaces, hoppers, shulker boxes... and avoids calling getState()
+                    // (much slower) on every block of the search cube.
+                    if (!allowedContainerTypes.contains(block.getType().name())) {
                         continue;
                     }
-                    BlockState state = block.getState();
-                    if (!(state instanceof Container container)) {
+                    // Safety check: a type written in the config may not have an inventory
+                    // (typo, "STONE", or a modded block the server does not expose as a container).
+                    // Only real containers give access to getInventory().
+                    if (!(block.getState() instanceof Container container)) {
                         continue;
                     }
-                    Inventory inventory = container.getInventory();
-                    // Both halves of a double chest share one inventory: only use it once.
-                    Location key = inventory.getHolder() instanceof DoubleChest doubleChest
+                    // Both halves of a double chest share one inventory: only keep it once.
+                    Location containerKey = container.getInventory().getHolder() instanceof DoubleChest doubleChest
                             ? doubleChest.getLocation() : block.getLocation();
-                    if (seen.add(key)) {
-                        result.add(inventory);
+                    if (alreadyFound.add(containerKey)) {
+                        nearbyContainers.add(block);
                     }
                 }
             }
         }
-        return result;
+        return nearbyContainers;
+    }
+
+    /**
+     * Block types (Material names) allowed as stock containers, from nearby_restock.containers.
+     * Names are upper-cased with Locale.ROOT so the result does not depend on the server language:
+     * with a Turkish system locale, "dispenser".toUpperCase() gives "DİSPENSER" (dotted İ), which
+     * would never match the DISPENSER material.
+     */
+    private Set<String> getAllowedContainerTypes() {
+        Set<String> allowedContainerTypes = new HashSet<>();
+        List<String> configuredTypes = ConfigManager.getStringList("nearby_restock.containers");
+        if (configuredTypes != null) {
+            for (String type : configuredTypes) {
+                allowedContainerTypes.add(type.trim().toUpperCase(Locale.ROOT));
+            }
+        }
+        return allowedContainerTypes;
+    }
+
+    /** Restocks from the nearby containers and refreshes the shopfront if anything moved. */
+    public void restockAndRefresh() {
+        if (restockAllFromNearby() > 0) {
+            shopfrontHolder.update();
+        }
     }
 
     private boolean isNearbyRestockEnabled() {
