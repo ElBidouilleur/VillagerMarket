@@ -48,6 +48,35 @@ default_admin_shop: ""
 #Enable custom amount menu
 allow_custom_amount: true
 
+#----------------------- Nearby restock -----------------------#
+
+#Player shops can refill their storage from containers placed
+#around the shop villager (e.g. a chest fed by a Create factory).
+#Items are pulled when a customer opens the shop and right before
+#a purchase, only for items the shop sells.
+nearby_restock:
+  enabled: true
+  #Search radius in blocks around the shop villager (max 8)
+  radius: 3
+  #How many of each sold item the shop tries to keep in its storage
+  target_stock: 64
+  #Block types that can be used as stock containers
+  containers:
+    - CHEST
+    - TRAPPED_CHEST
+    - BARREL
+  #The shop villager sometimes walks to one of its stock containers,
+  #opens it, restocks and walks back to its spot, as if it was tidying up.
+  #Only for villagers without AI, and only when a player is nearby.
+  chest_visits:
+    enabled: true
+    #Average time between two visits of the same villager (seconds, min 10)
+    average_interval: 90
+    #Walking speed in blocks per tick (a normal villager walks at about 0.1)
+    speed: 0.1
+    #How long the villager stays at the container (ticks, 20 = 1 second)
+    pause: 40
+
 #----------------------- Villager settings -----------------------#
 
 villager:
