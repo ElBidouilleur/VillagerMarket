@@ -36,6 +36,9 @@ This fork lets **player shops refill their storage from containers placed around
 - Only items that match exactly (same type and same meta) are taken.
 - Items that do not fit in the shop storage are put back (or dropped next to the villager).
 - Admin shops are not affected (their stock is already infinite).
+- **Chest visits:** from time to time the shop villager walks to one of its stock containers,
+  opens it, restocks, and walks back to its spot (only villagers without AI, only on the same
+  floor with a free straight path, and only when a player is within 32 blocks to see it).
 
 ```yaml
 nearby_restock:
@@ -46,10 +49,16 @@ nearby_restock:
     - CHEST
     - TRAPPED_CHEST
     - BARREL
+  chest_visits:
+    enabled: true
+    average_interval: 90   # seconds
+    speed: 0.1             # blocks per tick
+    pause: 40              # ticks at the container
 ```
 
 **FR :** le PNJ vendeur d'une boutique de joueur se réapprovisionne tout seul dans les coffres,
 coffres piégés et tonneaux posés à moins de `radius` blocs de lui, quand un client ouvre la
 boutique et juste avant chaque achat. Il garde jusqu'à `target_stock` exemplaires de chaque
-item vendu. Le jar compilé se télécharge dans l'onglet **Actions** du dépôt (artefact
+item vendu. De temps en temps, le PNJ marche jusqu'à un de ses coffres, l'ouvre, range, puis
+revient à sa place. Le jar compilé se télécharge dans l'onglet **Actions** du dépôt (artefact
 `VillagerMarket-RepubliCraft`).

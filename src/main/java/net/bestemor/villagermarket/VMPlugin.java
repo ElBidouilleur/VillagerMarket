@@ -10,6 +10,7 @@ import net.bestemor.villagermarket.command.subcommand.ListCommand;
 import net.bestemor.villagermarket.command.subcommand.SpawnCommand;
 import net.bestemor.villagermarket.listener.EntityListener;
 import net.bestemor.villagermarket.listener.PlayerListener;
+import net.bestemor.villagermarket.shop.ChestVisitManager;
 import net.bestemor.villagermarket.shop.ShopManager;
 import net.milkbowl.vault.economy.Economy;
 import org.bstats.bukkit.Metrics;
@@ -31,6 +32,7 @@ public class VMPlugin extends CorePlugin {
     public static final List<String> log = new ArrayList<>();
 
     private ShopManager shopManager;
+    private ChestVisitManager chestVisitManager;
     private PlayerListener playerListener;
 
     private final Map<String, String> localizedMaterials = new HashMap<>();
@@ -47,6 +49,9 @@ public class VMPlugin extends CorePlugin {
 
         this.shopManager = new ShopManager(this);
         Bukkit.getScheduler().runTaskAsynchronously(this, shopManager::load);
+
+        this.chestVisitManager = new ChestVisitManager(this);
+        chestVisitManager.start();
 
         this.playerListener = new PlayerListener(this);
         registerEvents();
@@ -83,6 +88,10 @@ public class VMPlugin extends CorePlugin {
 
     @Override
     protected void onPluginDisable() {
+        if (chestVisitManager != null) {
+            // Put walking villagers back on their spot before the shops are saved.
+            chestVisitManager.stop();
+        }
         shopManager.closeAllShopfronts();
         shopManager.saveAll();
         if (getConfig().getBoolean("auto_log")) saveLog();
