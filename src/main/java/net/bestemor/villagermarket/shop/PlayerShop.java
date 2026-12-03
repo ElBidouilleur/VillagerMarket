@@ -14,7 +14,6 @@ import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.OfflinePlayer;
-import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Container;
@@ -377,29 +376,14 @@ public class PlayerShop extends VillagerShop {
         int radius = Math.max(0, Math.min(8, ConfigManager.getInt("nearby_restock.radius")));
         Set<String> allowedContainerTypes = getAllowedContainerTypes();
 
-        World world = entity.getWorld();
         Block center = entity.getLocation().getBlock();
         Set<Location> alreadyFound = new HashSet<>();
         for (int dy = -radius; dy <= radius; dy++) {
             for (int dx = -radius; dx <= radius; dx++) {
                 for (int dz = -radius; dz <= radius; dz++) {
-                    int x = center.getX() + dx;
-                    int z = center.getZ() + dz;
-                    // Never load a chunk just to look for chests.
-                    if (!world.isChunkLoaded(x >> 4, z >> 4)) {
-                        continue;
-                    }
                     Block block = center.getRelative(dx, dy, dz);
-                    // Cheap filter first: only block types listed in the config are stock containers.
-                    // This skips furnaces, hoppers, shulker boxes... and avoids calling getState()
-                    // (much slower) on every block of the search cube.
-                    if (!allowedContainerTypes.contains(block.getType().name())) {
-                        continue;
-                    }
-                    // Safety check: a type written in the config may not have an inventory
-                    // (typo, "STONE", or a modded block the server does not expose as a container).
-                    // Only real containers give access to getInventory().
-                    if (!(block.getState() instanceof Container container)) {
+                    Container container = asStockContainer(block, allowedContainerTypes);
+                    if (container == null) {
                         continue;
                     }
                     // Both halves of a double chest share one inventory: only keep it once.
@@ -412,6 +396,28 @@ public class PlayerShop extends VillagerShop {
             }
         }
         return nearbyContainers;
+    }
+
+    /**
+     * Returns the block as a stock container, or null if it is not one.
+     * Checks are done from the cheapest to the most expensive.
+     */
+    private Container asStockContainer(Block block, Set<String> allowedContainerTypes) {
+        // Never load a chunk just to look for chests.
+        if (!block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4)) {
+            return null;
+        }
+        // Only block types listed in the config are stock containers. This skips furnaces,
+        // hoppers, shulker boxes... and avoids calling getState() (much slower) on every block.
+        if (!allowedContainerTypes.contains(block.getType().name())) {
+            return null;
+        }
+        // A type written in the config may not have an inventory (typo, "STONE", or a modded
+        // block the server does not expose as a container): only real containers are kept.
+        if (!(block.getState() instanceof Container container)) {
+            return null;
+        }
+        return container;
     }
 
     /**
